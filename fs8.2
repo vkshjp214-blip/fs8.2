@@ -1,0 +1,136 @@
+// This is a Node.js server file.
+// To run it, you would typically use `node server.js` in your terminal
+// after installing the required packages: `npm install express jsonwebtoken`
+
+const express = require('express');
+const jwt = require('jsonwebtoken');
+
+const app = express();
+const port = 3001; // Port for the backend server
+
+// --- Configuration ---
+
+// This middleware is needed to parse JSON bodies from POST requests
+app.use(express.json());
+
+// A secret key for signing and verifying JWTs.
+// In a real app, this MUST be stored securely in environment variables.
+const JWT_SECRET = 'your-super-secret-key-that-is-very-long-and-secure';
+
+// Hardcoded user for simplicity, as per the task description
+const sampleUser = {
+  id: 1,
+  username: 'ByteXL',
+  password: '12345' // In a real app, passwords MUST be hashed (e.g., with bcrypt)
+};
+
+// --- Authentication Middleware ---
+
+/**
+ * Middleware function to verify JWT.
+ * It checks for a token in the 'Authorization' header.
+ */
+const verifyToken = (req, res, next) => {
+  // 1. Get the Authorization header
+  const authHeader = req.headers['authorization'];
+
+  // 2. Check if the header exists
+  // The header format is "Bearer <token>"
+  const token = authHeader && authHeader.split(' ')[1];
+
+  if (token == null) {
+    // If no token is provided, send 401 Unauthorized
+    return res.status(401).json({ message: 'Error: No token provided.' });
+  }
+
+  // 3. Verify the token
+  jwt.verify(token, JWT_SECRET, (err, user) => {
+    if (err) {
+      // If the token is invalid or expired, send 403 Forbidden
+      console.log('Token verification failed:', err.message);
+      return res.status(403).json({ message: 'Error: Token is invalid or expired.' });
+    }
+
+    // 4. If verification is successful, attach the user payload to the request
+    // The 'user' here is the payload we put in the token during login
+    req.user = user;
+    
+    // 5. Continue to the next middleware or the route handler
+    next();
+  });
+};
+
+// --- API Routes ---
+
+/**
+ * Public Route: /login
+ * Authenticates a user and issues a JWT.
+ */
+app.post('/login', (req, res) => {
+  // Get username and password from the request body
+  const { username, password } = req.body;
+
+  // Validate credentials against the hardcoded user
+  if (username === sampleUser.username && password === sampleUser.password) {
+    
+    // Create the payload for the JWT
+    // IMPORTANT: Do NOT include sensitive info like passwords in the payload.
+    const userPayload = {
+      id: sampleUser.id,
+      username: sampleUser.username,
+      // You could add roles, etc. here
+    };
+
+    // Sign the JWT
+    // It will expire in 1 hour ('1h')
+    const token = jwt.sign(userPayload, JWT_SECRET, { expiresIn: '1h' });
+
+    // Send the token back to the client
+    res.json({
+      message: 'Login successful!',
+      token: token
+    });
+
+  } else {
+    // Invalid credentials
+    res.status(401).json({ message: 'Error: Invalid username or password.' });
+  }
+});
+
+/**
+ * Protected Route: /api/protected
+ * This route can only be accessed with a valid JWT.
+ * We apply the 'verifyToken' middleware before the main route handler.
+ */
+app.get('/api/protected', verifyToken, (req, res) => {
+  // If the request gets here, it means 'verifyToken' successfully ran 'next()'
+  // The 'req.user' object is available from the middleware.
+  
+  res.json({
+    message: `Success! Welcome, ${req.user.username}!`,
+    data: 'This is protected data that only authenticated users can see.',
+    user: req.user
+  });
+});
+
+/**
+ * Public Route: /
+ * A simple route to test if the server is running.
+ */
+app.get('/', (req, res) => {
+  res.send('JWT Authentication Server is running. Try POST /login or GET /api/protected.');
+});
+
+// --- Start the Server ---
+app.listen(port, () => {
+  console.log(`Server running on http://localhost:${port}`);
+  console.log('--- How to Test ---');
+  console.log('1. (POST /login) -> Use Postman or curl to send a POST request to http://localhost:3001/login with this JSON body:');
+  console.log('   { "username": "ByteXL", "password": "12345" }');
+  console.log('   -> You will get a "token" back.');
+  console.log('\n2. (GET /api/protected - No Token) -> Try a GET request to http://localhost:3001/api/protected');
+  console.log('   -> You will get a 401 error.');
+  console.log('\n3. (GET /api/protected - With Token) -> Make a GET request to http://localhost:3001/api/protected and add an "Authorization" header with the value:');
+  console.log('   Bearer <your-token-from-step-1>');
+  console.log('   -> You will get a 200 OK success message.');
+});
